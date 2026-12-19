@@ -1,14 +1,3 @@
-// CSL render microservice (galley D5).
-// POST /format { items: CSL-JSON[], style: "vancouver"|"apa"|"ieee"|"ama"|"chicago" }
-//   → { html: "<div>...</div>", entries: [{ id, html }] }
-// Renders a journal-styled bibliography via citation.js (citeproc engine).
-// POST /render { items: CSL-JSON[] (yazarın numara sırası), clusters: [[{ id, locator?, label? }]], style }
-//   → { style, numeric, clusters: [{ html, bare } | null], entries: [{ id, label, html }] (stilin kaynakça sırası) }
-// 📚 G1 (31 Eki 2026): metin içi atıf + kaynakça AYNI citeproc motorundan — stil metin içini de değiştirir (IEEE [1], Vancouver (1),
-// AMA üst simge, APA (Oke, 1982), Chicago (Oke 1982)). `bare` = sayfa eki olmadan aynı küme (C# numarayı sayfa rakamından ayırır).
-//
-// vancouver + apa ship with @citation-js/plugin-csl; ieee/ama/chicago load from styles/*.csl.
-
 import http from "node:http";
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -19,8 +8,6 @@ import "@citation-js/plugin-csl";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const STYLES_DIR = join(__dirname, "styles");
 
-// Map our style keys → citation.js template names. Built-ins use their own name;
-// file-backed styles are registered under the same key from styles/<file>.csl.
 const FILE_STYLES = {
   ieee: "ieee.csl",
   ama: "american-medical-association.csl",
@@ -29,7 +16,6 @@ const FILE_STYLES = {
 const BUILTIN_STYLES = new Set(["vancouver", "apa"]);
 const DEFAULT_STYLE = "vancouver";
 
-// Register file-backed CSL styles once at startup.
 const cslConfig = plugins.config.get("@csl");
 for (const [key, file] of Object.entries(FILE_STYLES)) {
   const path = join(STYLES_DIR, file);
@@ -45,17 +31,15 @@ function resolveTemplate(style) {
   const s = (style || DEFAULT_STYLE).toLowerCase();
   if (BUILTIN_STYLES.has(s)) return s;
   if (FILE_STYLES[s]) return s;
-  return DEFAULT_STYLE; // unknown → safe fallback
+  return DEFAULT_STYLE;
 }
 
 function renderBibliography(items, style) {
   const template = resolveTemplate(style);
   const cite = new Cite(items);
 
-  // Whole-list HTML (citeproc wraps each entry in <div class="csl-entry">).
   const html = cite.format("bibliography", { format: "html", template });
 
-  // Per-entry HTML keyed by id, so the caller can attach #ref-N anchors + links.
   const entries = items.map((it) => {
     const one = new Cite([it]);
     return { id: it.id, html: one.format("bibliography", { format: "html", template }) };
@@ -64,7 +48,6 @@ function renderBibliography(items, style) {
   return { html, entries, style: template };
 }
 
-// Numaralı stil = <citation> düzeni citation-number basar (Vancouver/IEEE/AMA). Yazar-yıl (APA/Chicago) basmaz → kaynakça alfabetik, numarasız.
 function isNumeric(template) {
   const xml = String(cslConfig.templates.get(template) || "");
   const citation = xml.match(/<citation[\s\S]*?<\/citation>/);
@@ -77,7 +60,6 @@ const ENTRY_WHOLE = /<div class="csl-entry">([\s\S]*?)<\/div>\s*$/;
 
 function renderArticle(items, clusters, style) {
   const template = resolveTemplate(style);
-  // citation.js motoru stil+dil başına ÖNBELLEKLER (ilk kurulum Chicago'da ~1 sn, sonra ~0,1 sn); updateItems kaydı her istekte sıfırlar.
   const engine = cslConfig.engine(items, template, "en-US", "html");
   engine.updateItems(items.map((it) => it.id));
   const known = new Set(items.map((it) => it.id));
@@ -88,7 +70,7 @@ function renderArticle(items, clusters, style) {
       const cites = cluster.map((c) => (c.locator ? { id: c.id, locator: String(c.locator), label: c.label || "page" } : { id: c.id }));
       return { html: one(cites), bare: one(cites.map((c) => ({ id: c.id }))) };
     } catch {
-      return null; // tek küme bozuksa yalnız o küme eski biçimde kalır
+      return null;
     }
   });
   const [meta, bib] = engine.makeBibliography();
@@ -101,7 +83,6 @@ function renderArticle(items, clusters, style) {
   return { style: template, numeric: isNumeric(template), clusters: out, entries };
 }
 
-// İlk isteği yavaşlatmasın: her stilin motoru açılışta bir kez kurulur.
 for (const s of [...BUILTIN_STYLES, ...Object.keys(FILE_STYLES)]) {
   try {
     renderArticle([{ id: "isinma", type: "article-journal", title: "x", author: [{ family: "A", given: "B" }], issued: { "date-parts": [[2000]] } }],
