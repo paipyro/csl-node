@@ -1,0 +1,16 @@
+{
+  "name": "paipyro-csl-node",
+  "version": "1.0.0",
+  "description": "CSL bibliography render microservice (galley pipeline)",
+  "license": "AGPL-3.0-or-later",
+  "repository": "https://github.com/paipyro/csl-node",
+  "type": "module",
+  "main": "server.mjs",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@citation-js/core": "^0.7.14",
+    "@citation-js/plugin-csl": "^0.7.14"
+  }
+}
